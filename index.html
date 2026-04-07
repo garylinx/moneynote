@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Google 試算表記帳工具</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google API Libraries -->
+    <script async defer src="https://apis.google.com/js/api.js" onload="gapiLoaded()"></script>
+    <script async defer src="https://accounts.google.com/gsi/client" onload="gisLoaded()"></script>
+    
+    <style>
+        body { font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; font-weight: bold; }
+        .tab-inactive { color: #6b7280; border-bottom: 2px solid transparent; }
+        
+        /* 隱藏捲軸但保持可滑動 */
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 32px;
+            height: 32px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* 手機版響應式表格 (轉換為卡片) */
+        @media (max-width: 640px) {
+            .res-table thead { display: none; }
+            .res-table tbody { display: block; background: transparent; }
+            .res-table tr { 
+                display: block; 
+                margin-bottom: 1rem; 
+                background-color: white; 
+                border-radius: 0.5rem; 
+                box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); 
+                border: 1px solid #f3f4f6; 
+                padding: 0.75rem 1rem; 
+            }
+            .res-table td { 
+                display: flex; 
+                justify-content: space-between; 
+                align-items: center; 
+                padding: 0.5rem 0; 
+                text-align: right; 
+                border-bottom: 1px solid #f9fafb; 
+            }
+            .res-table td:last-child { border-bottom: none; }
+            .res-table td::before { 
+                content: attr(data-label); 
+                font-weight: 500; 
+                color: #6b7280; 
+                text-align: left; 
+                flex-shrink: 0;
+                margin-right: 1rem;
+            }
+            .res-table td.desc-cell { 
+                flex-direction: column; 
+                align-items: flex-start; 
+                text-align: left; 
+            }
+            .res-table td.desc-cell span { 
+                width: 100%; 
+                white-space: normal; 
+                display: block; 
+                margin-top: 0.25rem; 
+                color: #374151;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen pb-20">
+
+    <!-- Navbar -->
+    <nav class="bg-white shadow-sm mb-4 sm:mb-6 sticky top-0 z-40">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-14 sm:h-16 items-center">
+                <div class="flex items-center">
+                    <svg class="w-7 h-7 sm:w-8 sm:h-8 text-blue-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span class="text-lg sm:text-xl font-bold text-gray-900">雲端記帳本</span>
+                </div>
+                <div>
+                    <button id="auth_button" class="bg-blue-600 hover:bg-blue-700 text-white px-3 sm:px-4 py-2 rounded-md text-sm font-medium transition-colors hidden shadow-sm">
+                        登入
+                    </button>
+                    <button id="signout_button" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-3 sm:px-4 py-2 rounded-md text-sm font-medium transition-colors hidden">
+                        登出
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+        
+        <!-- Loading State -->
+        <div id="loading_overlay" class="fixed inset-0 bg-white/80 z-50 flex flex-col items-center justify-center hidden backdrop-blur-sm">
+            <div class="loader mb-4"></div>
+            <p class="text-gray-600 font-medium tracking-wide" id="loading_text">載入中...</p>
+        </div>
+
+        <!-- System Message -->
+        <div id="system_message" class="mb-4 p-4 rounded-lg shadow-sm font-medium hidden text-sm sm:text-base sticky top-16 z-30"></div>
+
+        <!-- Main Content (Hidden until authenticated) -->
+        <div id="app_content" class="hidden">
+            
+            <!-- Tabs -->
+            <div class="border-b border-gray-200 mb-4 sm:mb-6 flex overflow-x-auto hide-scrollbar bg-white rounded-t-lg px-2 pt-2 shadow-sm">
+                <button onclick="switchTab('record')" id="tab_record" class="tab-active px-5 py-3.5 text-sm sm:text-base font-medium whitespace-nowrap transition-colors flex-1 text-center">新增紀錄</button>
+                <button onclick="switchTab('list')" id="tab_list" class="tab-inactive px-5 py-3.5 text-sm sm:text-base font-medium whitespace-nowrap transition-colors flex-1 text-center">區間明細</button>
+                <button onclick="switchTab('chart')" id="tab_chart" class="tab-inactive px-5 py-3.5 text-sm sm:text-base font-medium whitespace-nowrap transition-colors flex-1 text-center">統計報表</button>
+            </div>
+
+            <!-- Global Filter Section (Hidden in 'record' tab) -->
+            <div id="filter_section" class="bg-white rounded-lg shadow-sm border border-gray-100 p-4 sm:p-5 mb-6 hidden">
+                <div class="flex flex-col lg:flex-row items-start lg:items-center gap-4">
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full lg:w-auto">
+                        <span class="text-sm font-medium text-gray-700 whitespace-nowrap mb-1 sm:mb-0">日期區間：</span>
+                        <div class="flex items-center gap-2 w-full sm:w-auto">
+                            <!-- 使用 text-base 避免 iOS 點擊輸入框時自動放大畫面 -->
+                            <input type="date" id="filter_start" class="flex-1 sm:flex-none border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2 border text-base sm:text-sm bg-gray-50">
+                            <span class="text-gray-500 text-sm">至</span>
+                            <input type="date" id="filter_end" class="flex-1 sm:flex-none border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2 border text-base sm:text-sm bg-gray-50">
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2 w-full lg:w-auto lg:ml-auto">
+                        <button onclick="setQuickFilter('this_month')" class="flex-1 sm:flex-none whitespace-nowrap px-4 py-2.5 sm:py-2 text-sm bg-gray-100 hover:bg-gray-200 active:bg-gray-300 rounded-md transition-colors text-gray-700 font-medium">本月</button>
+                        <button onclick="setQuickFilter('last_month')" class="flex-1 sm:flex-none whitespace-nowrap px-4 py-2.5 sm:py-2 text-sm bg-gray-100 hover:bg-gray-200 active:bg-gray-300 rounded-md transition-colors text-gray-700 font-medium">上月</button>
+                        <button onclick="setQuickFilter('all')" class="flex-1 sm:flex-none whitespace-nowrap px-4 py-2.5 sm:py-2 text-sm bg-gray-100 hover:bg-gray-200 active:bg-gray-300 rounded-md transition-colors text-gray-700 font-medium">全部</button>
+                        <button onclick="applyFilter()" class="w-full sm:w-auto whitespace-nowrap px-6 py-2.5 sm:py-2 text-sm bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-md transition-colors font-medium mt-2 sm:mt-0 shadow-sm">套用篩選</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 1: Add Record Form -->
+            <div id="view_record" class="bg-white rounded-lg shadow-sm border border-gray-100 p-5 sm:p-6">
+                <h2 class="text-lg font-bold mb-5 text-gray-800 flex items-center">
+                    <svg class="w-5 h-5 mr-2 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                    新增一筆帳務
+                </h2>
+                <form id="record_form" class="space-y-5">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">日期</label>
+                            <input type="date" id="input_date" required class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">收支類型</label>
+                            <select id="input_type" required class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50">
+                                <option value="支出">支出</option>
+                                <option value="收入">收入</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">分類</label>
+                            <select id="input_category" required class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50">
+                                <!-- Options populated from JS -->
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">金額</label>
+                            <input type="number" id="input_amount" required min="0" placeholder="例如: 150" class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50" inputmode="numeric">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">支付/收款方式</label>
+                            <select id="input_payment" required class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50">
+                                <!-- Options populated from JS -->
+                            </select>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1.5">備註說明</label>
+                            <input type="text" id="input_description" placeholder="例如: 晚餐拉麵" class="w-full border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 p-2.5 sm:p-2 border text-base sm:text-sm bg-gray-50">
+                        </div>
+                    </div>
+                    <div class="pt-6 border-t border-gray-100">
+                        <button type="submit" class="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-6 py-3 rounded-md font-medium shadow-md transition-colors w-full md:w-auto text-base">
+                            儲存紀錄
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Tab 2: Recent Records -->
+            <div id="view_list" class="bg-white rounded-lg shadow-sm border border-gray-100 p-4 sm:p-6 hidden">
+                <div class="flex justify-between items-center mb-5">
+                    <h2 class="text-lg font-bold text-gray-800">區間明細</h2>
+                    <button onclick="loadData()" class="text-sm text-blue-600 hover:text-blue-800 flex items-center bg-blue-50 px-3 py-1.5 rounded-full active:bg-blue-100 transition-colors">
+                        <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        重整資料
+                    </button>
+                </div>
+                <!-- 響應式表格：在電腦上是表格，在手機上自動變成卡片堆疊 -->
+                <div class="overflow-x-auto hide-scrollbar">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm res-table">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">日期</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">類型</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">分類</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">說明</th>
+                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">金額</th>
+                            </tr>
+                        </thead>
+                        <tbody id="records_tbody" class="bg-white divide-y sm:divide-gray-200">
+                            <!-- Rows populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tab 3: Charts -->
+            <div id="view_chart" class="bg-white rounded-lg shadow-sm border border-gray-100 p-5 sm:p-6 hidden">
+                <h2 class="text-lg font-bold text-gray-800 mb-6">統計報表</h2>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+                    <!-- Category Pie Chart -->
+                    <div class="bg-gray-50 p-5 rounded-xl border border-gray-100">
+                        <h3 class="text-base font-bold text-gray-700 mb-4 text-center">各分類支出佔比</h3>
+                        <div class="relative h-56 sm:h-64 w-full">
+                            <canvas id="categoryChart"></canvas>
+                        </div>
+                    </div>
+                    
+                    <!-- Monthly Bar Chart -->
+                    <div class="bg-gray-50 p-5 rounded-xl border border-gray-100">
+                        <h3 class="text-base font-bold text-gray-700 mb-4 text-center">每月收支總覽</h3>
+                        <div class="relative h-56 sm:h-64 w-full">
+                            <canvas id="monthlyChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // ==========================================
+        // 1. 請在此填寫你的 Google API 設定
+        // ==========================================
+        const CLIENT_ID = '89432231048-mg7572p0s8m9ledft8otl2bc8ocpq906.apps.googleusercontent.com';
+        const SPREADSHEET_ID = '16r5EE65As-nP_kK7aLY_uSUBrLzfqv5QCKT7v4yRMF4';
+        // ==========================================
+
+        const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
+        const DISCOVERY_DOC = 'https://sheets.googleapis.com/$discovery/rest?version=v4';
+
+        // 應用程式狀態
+        let tokenClient;
+        let gapiInited = false;
+        let gisInited = false;
+        let isAuthenticated = false;
+        
+        let appData = {
+            categories: [],
+            payments: [],
+            records: []
+        };
+
+        let charts = {
+            category: null,
+            monthly: null
+        };
+
+        // DOM 元素
+        const authBtn = document.getElementById('auth_button');
+        const signoutBtn = document.getElementById('signout_button');
+        const appContent = document.getElementById('app_content');
+        
+        // ==========================================
+        // Google API 初始化
+        // ==========================================
+        function gapiLoaded() {
+            gapi.load('client', initializeGapiClient);
+        }
+
+        async function initializeGapiClient() {
+            try {
+                await gapi.client.init({
+                    discoveryDocs: [DISCOVERY_DOC],
+                });
+                gapiInited = true;
+                maybeEnableButtons();
+            } catch (err) {
+                showMsg('Google API 初始化失敗，請檢查網路狀態。', 'error');
+            }
+        }
+
+        function gisLoaded() {
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: CLIENT_ID,
+                scope: SCOPES,
+                callback: (tokenResponse) => {
+                    if (tokenResponse && tokenResponse.error) {
+                        showMsg('登入發生錯誤：' + tokenResponse.error, 'error');
+                        return;
+                    }
+                    isAuthenticated = true;
+                    authBtn.classList.add('hidden');
+                    signoutBtn.classList.remove('hidden');
+                    appContent.classList.remove('hidden');
+                    loadData();
+                },
+            });
+            gisInited = true;
+            maybeEnableButtons();
+        }
+
+        function maybeEnableButtons() {
+            if (gapiInited && gisInited) {
+                authBtn.classList.remove('hidden');
+            }
+        }
+
+        authBtn.onclick = () => {
+            if (CLIENT_ID === '請在此填入你的_GOOGLE_OAUTH_CLIENT_ID') {
+                showMsg('請先在程式碼中填入你的 CLIENT_ID 及 SPREADSHEET_ID', 'error');
+                return;
+            }
+            tokenClient.requestAccessToken({prompt: 'consent'});
+        };
+
+        signoutBtn.onclick = () => {
+            const token = gapi.client.getToken();
+            if (token !== null) {
+                google.accounts.oauth2.revoke(token.access_token, () => {
+                    gapi.client.setToken('');
+                    isAuthenticated = false;
+                    appContent.classList.add('hidden');
+                    authBtn.classList.remove('hidden');
+                    signoutBtn.classList.add('hidden');
+                    showMsg('已登出', 'success');
+                });
+            }
+        };
+
+        // ==========================================
+        // 資料讀取與寫入
+        // ==========================================
+        async function loadData() {
+            showLoading(true, '正在從試算表讀取資料...');
+            try {
+                const [recordsRes, optionsRes] = await Promise.all([
+                    gapi.client.sheets.spreadsheets.values.get({
+                        spreadsheetId: SPREADSHEET_ID,
+                        range: '記帳紀錄!A:G',
+                    }),
+                    gapi.client.sheets.spreadsheets.values.get({
+                        spreadsheetId: SPREADSHEET_ID,
+                        range: '欄位表!A:C',
+                    })
+                ]);
+
+                parseOptionsData(optionsRes.result.values);
+                parseRecordsData(recordsRes.result.values);
+
+                updateFormOptions();
+                // 預設載入「本月」的資料進行渲染
+                setQuickFilter('this_month'); 
+
+                showLoading(false);
+                showMsg('資料載入成功！', 'success');
+            } catch (err) {
+                showLoading(false);
+                console.error(err);
+                if(err.result && err.result.error && err.result.error.code === 400) {
+                    showMsg('找不到工作表！請確認試算表中有【記帳紀錄】與【欄位表】這兩個工作表。', 'error');
+                } else {
+                    showMsg('讀取資料失敗，請確認試算表權限或 ID 是否正確。', 'error');
+                }
+            }
+        }
+
+        function parseOptionsData(values) {
+            appData.categories = [];
+            appData.payments = [];
+            if (!values || values.length <= 1) return;
+            
+            for (let i = 1; i < values.length; i++) {
+                const row = values[i];
+                if (row[1] && row[1].trim() !== '') appData.categories.push(row[1].trim());
+                if (row[2] && row[2].trim() !== '') appData.payments.push(row[2].trim());
+            }
+        }
+
+        function parseRecordsData(values) {
+            appData.records = [];
+            if (!values || values.length <= 1) return;
+
+            for (let i = 1; i < values.length; i++) {
+                const row = values[i];
+                if (row.length < 5) continue;
+                appData.records.push({
+                    id: row[0],
+                    date: row[1],
+                    type: row[2],
+                    category: row[3],
+                    amount: parseFloat(row[4]) || 0,
+                    description: row[5] || '',
+                    payment: row[6] || ''
+                });
+            }
+            appData.records.sort((a, b) => new Date(b.date) - new Date(a.date));
+        }
+
+        // ==========================================
+        // 篩選功能
+        // ==========================================
+        function setQuickFilter(range) {
+            const today = new Date();
+            const startInput = document.getElementById('filter_start');
+            const endInput = document.getElementById('filter_end');
+
+            if (range === 'this_month') {
+                const start = new Date(today.getFullYear(), today.getMonth(), 1);
+                const end = new Date(today.getFullYear(), today.getMonth() + 1, 0); // 本月最後一天
+                startInput.value = formatDate(start);
+                endInput.value = formatDate(end);
+            } else if (range === 'last_month') {
+                const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+                const end = new Date(today.getFullYear(), today.getMonth(), 0); // 上個月最後一天
+                startInput.value = formatDate(start);
+                endInput.value = formatDate(end);
+            } else if (range === 'all') {
+                startInput.value = '';
+                endInput.value = '';
+            }
+            
+            applyFilter();
+        }
+
+        function formatDate(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function applyFilter() {
+            renderList();
+            renderCharts();
+        }
+
+        function getFilteredRecords() {
+            const startStr = document.getElementById('filter_start').value;
+            const endStr = document.getElementById('filter_end').value;
+            
+            return appData.records.filter(r => {
+                let match = true;
+                if (startStr && r.date < startStr) match = false;
+                if (endStr && r.date > endStr) match = false;
+                return match;
+            });
+        }
+
+
+        // ==========================================
+        // UI 更新與表單處理
+        // ==========================================
+        document.getElementById('input_date').valueAsDate = new Date();
+
+        function updateFormOptions() {
+            const catSelect = document.getElementById('input_category');
+            const paySelect = document.getElementById('input_payment');
+            
+            catSelect.innerHTML = appData.categories.map(c => `<option value="${c}">${c}</option>`).join('');
+            paySelect.innerHTML = appData.payments.map(p => `<option value="${p}">${p}</option>`).join('');
+        }
+
+        document.getElementById('record_form').onsubmit = async (e) => {
+            e.preventDefault();
+            const date = document.getElementById('input_date').value;
+            const type = document.getElementById('input_type').value;
+            const category = document.getElementById('input_category').value;
+            const amount = document.getElementById('input_amount').value;
+            const payment = document.getElementById('input_payment').value;
+            const description = document.getElementById('input_description').value;
+            const id = Date.now().toString();
+
+            const values = [[id, date, type, category, amount, description, payment]];
+
+            showLoading(true, '正在寫入資料...');
+            try {
+                await gapi.client.sheets.spreadsheets.values.append({
+                    spreadsheetId: SPREADSHEET_ID,
+                    range: '記帳紀錄!A:G',
+                    valueInputOption: 'USER_ENTERED',
+                    resource: { values: values }
+                });
+                
+                document.getElementById('input_amount').value = '';
+                document.getElementById('input_description').value = '';
+                
+                showMsg('新增成功！', 'success');
+                await loadData(); 
+            } catch (err) {
+                showLoading(false);
+                console.error(err);
+                showMsg('寫入資料失敗。', 'error');
+            }
+        };
+
+        function renderList() {
+            const tbody = document.getElementById('records_tbody');
+            const filteredRecords = getFilteredRecords();
+
+            if (filteredRecords.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-gray-500">此區間尚無紀錄</td></tr>';
+                return;
+            }
+            
+            // 透過 data-label 屬性支援手機版卡片顯示
+            tbody.innerHTML = filteredRecords.map(r => `
+                <tr class="hover:bg-blue-50 transition-colors duration-150">
+                    <td data-label="日期" class="px-4 py-3 sm:py-4 whitespace-nowrap text-gray-700">${r.date}</td>
+                    <td data-label="類型" class="px-4 py-3 sm:py-4 whitespace-nowrap">
+                        <span class="px-2.5 py-0.5 inline-flex text-xs leading-5 font-bold rounded-full ${r.type === '收入' ? 'bg-green-100 text-green-800 border border-green-200' : 'bg-red-100 text-red-800 border border-red-200'}">
+                            ${r.type}
+                        </span>
+                    </td>
+                    <td data-label="分類" class="px-4 py-3 sm:py-4 whitespace-nowrap text-gray-700 font-medium">${r.category}</td>
+                    <td data-label="說明" class="px-4 py-3 sm:py-4 text-gray-500 desc-cell sm:max-w-xs sm:truncate" title="${r.description}">
+                        <span>${r.description || '-'}</span>
+                    </td>
+                    <td data-label="金額" class="px-4 py-3 sm:py-4 whitespace-nowrap text-right font-bold text-base ${r.type === '收入' ? 'text-green-600' : 'text-gray-900'}">
+                        ${r.type === '收入' ? '+' : ''}$${r.amount.toLocaleString()}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // ==========================================
+        // 圖表繪製 (Chart.js)
+        // ==========================================
+        function renderCharts() {
+            const filteredRecords = getFilteredRecords();
+
+            // 1. 分類統計 (僅計算支出)
+            const expenseRecords = filteredRecords.filter(r => r.type === '支出');
+            const categoryTotals = {};
+            expenseRecords.forEach(r => {
+                categoryTotals[r.category] = (categoryTotals[r.category] || 0) + r.amount;
+            });
+            
+            const catLabels = Object.keys(categoryTotals);
+            const catData = Object.values(categoryTotals);
+
+            if (charts.category) charts.category.destroy();
+            const ctxCat = document.getElementById('categoryChart').getContext('2d');
+            charts.category = new Chart(ctxCat, {
+                type: 'doughnut',
+                data: {
+                    labels: catLabels,
+                    datasets: [{
+                        data: catData,
+                        backgroundColor: [
+                            '#ef4444', '#f97316', '#f59e0b', '#84cc16', '#10b981', 
+                            '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef'
+                        ],
+                        borderWidth: 2,
+                        borderColor: '#f9fafb'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { 
+                            position: window.innerWidth < 640 ? 'bottom' : 'right',
+                            labels: { padding: 15, usePointStyle: true }
+                        } 
+                    },
+                    cutout: '65%'
+                }
+            });
+
+            // 2. 每月收支長條圖
+            const monthlyData = {};
+            let minDate, maxDate;
+            const startInputStr = document.getElementById('filter_start').value;
+            const endInputStr = document.getElementById('filter_end').value;
+
+            if (filteredRecords.length > 0) {
+                const recordDates = filteredRecords.map(r => {
+                    const p = r.date.split('-');
+                    return new Date(parseInt(p[0]), parseInt(p[1]) - 1, 1);
+                });
+                recordDates.sort((a,b) => a.getTime() - b.getTime());
+                minDate = recordDates[0];
+                maxDate = recordDates[recordDates.length - 1];
+            } else {
+                minDate = new Date();
+                maxDate = new Date();
+                minDate.setMonth(minDate.getMonth() - 5); 
+            }
+
+            if (startInputStr) {
+                const p = startInputStr.split('-');
+                minDate = new Date(parseInt(p[0]), parseInt(p[1]) - 1, 1);
+            }
+            if (endInputStr) {
+                const p = endInputStr.split('-');
+                maxDate = new Date(parseInt(p[0]), parseInt(p[1]) - 1, 1);
+            }
+            if (maxDate < minDate) maxDate = new Date(minDate);
+
+            let currentMonth = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+            const endMonth = new Date(maxDate.getFullYear(), maxDate.getMonth(), 1);
+
+            while (currentMonth <= endMonth) {
+                const monthKey = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
+                monthlyData[monthKey] = { in: 0, out: 0 };
+                currentMonth.setMonth(currentMonth.getMonth() + 1);
+            }
+
+            filteredRecords.forEach(r => {
+                const monthKey = r.date.substring(0, 7); 
+                if (monthlyData[monthKey]) { 
+                    if (r.type === '收入') monthlyData[monthKey].in += r.amount;
+                    if (r.type === '支出') monthlyData[monthKey].out += r.amount;
+                }
+            });
+
+            const monthLabels = Object.keys(monthlyData).sort();
+            const inData = monthLabels.map(m => monthlyData[m].in);
+            const outData = monthLabels.map(m => monthlyData[m].out);
+
+            if (charts.monthly) charts.monthly.destroy();
+            const ctxMonth = document.getElementById('monthlyChart').getContext('2d');
+            charts.monthly = new Chart(ctxMonth, {
+                type: 'bar',
+                data: {
+                    labels: monthLabels.map(m => m.substring(5) + '月'), // 縮短標籤以適應手機版
+                    datasets: [
+                        {
+                            label: '收入',
+                            data: inData,
+                            backgroundColor: '#34d399',
+                            borderRadius: 4,
+                            barPercentage: 0.8
+                        },
+                        {
+                            label: '支出',
+                            data: outData,
+                            backgroundColor: '#f87171',
+                            borderRadius: 4,
+                            barPercentage: 0.8
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { 
+                        y: { beginAtZero: true, grid: { borderDash: [4, 4] } },
+                        x: { grid: { display: false } }
+                    },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8 } }
+                    }
+                }
+            });
+        }
+
+        // 監聽視窗大小改變，重繪圖表以確保圖例位置正確更新
+        window.addEventListener('resize', () => {
+            if (!document.getElementById('view_chart').classList.contains('hidden') && charts.category) {
+                renderCharts();
+            }
+        });
+
+        // ==========================================
+        // UI 輔助功能
+        // ==========================================
+        function switchTab(tabName) {
+            const tabs = ['record', 'list', 'chart'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`tab_${t}`);
+                if (t === tabName) {
+                    btn.classList.remove('tab-inactive');
+                    btn.classList.add('tab-active', 'bg-blue-50');
+                } else {
+                    btn.classList.remove('tab-active', 'bg-blue-50');
+                    btn.classList.add('tab-inactive');
+                }
+                
+                const view = document.getElementById(`view_${t}`);
+                if (t === tabName) {
+                    view.classList.remove('hidden');
+                } else {
+                    view.classList.add('hidden');
+                }
+            });
+
+            const filterSection = document.getElementById('filter_section');
+            if (tabName === 'list' || tabName === 'chart') {
+                filterSection.classList.remove('hidden');
+                // 如果切換到圖表，觸發一次重繪確保尺寸正確
+                if (tabName === 'chart' && charts.category) {
+                    setTimeout(renderCharts, 50);
+                }
+            } else {
+                filterSection.classList.add('hidden');
+            }
+        }
+
+        function showLoading(show, text = '載入中...') {
+            const overlay = document.getElementById('loading_overlay');
+            document.getElementById('loading_text').innerText = text;
+            if (show) overlay.classList.remove('hidden');
+            else overlay.classList.add('hidden');
+        }
+
+        function showMsg(text, type = 'info') {
+            const msgBox = document.getElementById('system_message');
+            msgBox.innerText = text;
+            msgBox.classList.remove('hidden', 'bg-red-50', 'border-red-200', 'text-red-800', 'bg-green-50', 'border-green-200', 'text-green-800', 'bg-blue-50', 'border-blue-200', 'text-blue-800', 'border');
+            
+            if (type === 'error') msgBox.classList.add('bg-red-50', 'border', 'border-red-200', 'text-red-800');
+            else if (type === 'success') msgBox.classList.add('bg-green-50', 'border', 'border-green-200', 'text-green-800');
+            else msgBox.classList.add('bg-blue-50', 'border', 'border-blue-200', 'text-blue-800');
+
+            setTimeout(() => msgBox.classList.add('hidden'), 4000);
+        }
+
+    </script>
+</body>
+</html>
