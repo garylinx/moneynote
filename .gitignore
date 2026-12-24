@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+private/
+public/
+wrangler.jsonc
+*.csv
+*.sql
+!schema.sql

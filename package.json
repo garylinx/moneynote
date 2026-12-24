@@ -1,0 +1,28 @@
+{
+  "name": "moneynote",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test",
+    "build": "node build.js",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/garylinx/moneynote.git"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/garylinx/moneynote/issues"
+  },
+  "homepage": "https://github.com/garylinx/moneynote#readme",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "jose": "^6.3.1",
+    "papaparse": "^5.7.2",
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}

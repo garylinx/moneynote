@@ -1,0 +1,10 @@
+{
+  "name":"moneynote",
+  "main":"worker.js",
+  "compatibility_date":"2026-01-15",
+  "workers_dev":false,
+  "preview_urls":false,
+  "routes":[{"pattern":"moneynote.garylins.com","custom_domain":true}],
+  "assets":{"directory":"./public","binding":"ASSETS","run_worker_first":["/api/*"]},
+  "d1_databases":[{"binding":"DB","database_name":"moneynote","database_id":"REPLACE_ID"}]
+}
