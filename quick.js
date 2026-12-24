@@ -47,3 +47,19 @@ export function parseQuick(text,settings={},now=Date.now()){
  if(!cat)fail('無法判斷分類，請在前面加上帳本分類，例如「雜費 衛生紙 90」。')
  return {date,type,cat,amount,note:name||cat,pay}
 }
+
+export function choices(settings){
+ return [['支出',settings.支出||sampleCats],['收入',settings.收入||sampleIncome]]
+  .flatMap(([type,list])=>list.map(cat=>({type,cat,label:type+' · '+cat})))
+}
+export function fromSelection(body,settings,now=Date.now()){
+ const entry=choices(settings).find(c=>c.label===body.choice)
+ if(!entry)throw Error('分類已變更或未選取，請重新選擇。')
+ const raw=String(body.amount??'').normalize('NFKC').trim()
+ if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(raw))throw Error('金額請填正數，最多兩位小數。')
+ const amount=Number(raw.replaceAll(',',''))
+ if(amount<=0||amount>99999999)throw Error('金額需大於 0 且不超過 99,999,999。')
+ const note=body.note??''
+ if(typeof note!=='string'||note.length>2000)throw Error('備註請填寫 2,000 字以內的文字。')
+ return {date:new Date(now+28800000).toISOString().slice(0,10),type:entry.type,cat:entry.cat,amount,note:note.trim(),pay:''}
+}
