@@ -21,8 +21,8 @@ function parseRows(rows) {
     return {id:String(r[0]),date:parseDate(r[1]),type:r[2],cat:String(r[3]||''),amount,note:String(r[5]||''),pay:String(r[6]||'')};
   });
 }
-import {sampleCats,sampleIncome} from './quick.js'
-let records=[];
+import {sampleCats,sampleIncome,parseQuick} from './quick.js'
+let records=[],payments=[];
 let month=today().slice(0,7),tab=0,filter=0,type='支出',category='',busy=false,timer;
 function notify(msg){
   clearTimeout(timer);$('notice').textContent=msg;$('notice').hidden=false;
@@ -135,6 +135,8 @@ function switchType(income){
 document.querySelectorAll('.switch button').forEach((b,i)=>b.onclick=()=>switchType(i));
 function initForm(){
   $('entry').reset();$('date').value=today();switchType(0);
+  $('payment').replaceChildren(...payments.map(p=>new Option(p,p)));
+  try{const last=localStorage.getItem('mn-pay');if(payments.includes(last))$('payment').value=last}catch{}
 }
 function changeMonth(delta){
   const [y,m]=month.split('-').map(Number);
@@ -159,7 +161,7 @@ function row(r){
   const line=el('div','','row'),circle=el('span','','round'),desc=el('div','');
   const [name,color]=styleFor(r.cat);circle.style.background=color;circle.innerHTML=icon(name);
   const d=r.date===today()?'今天':r.date.slice(5).replace('-','/');
-  desc.append(el('b',r.note||r.cat),el('small',[filter?r.date:d,r.note?r.cat:''].filter(Boolean).join(' · ')));
+  desc.append(el('b',r.note||r.cat),el('small',[filter?r.date:d,r.note?r.cat:'',r.pay].filter(Boolean).join(' · ')));
   const positive=r.type==='收入';
   line.append(circle,desc,el('strong',(positive?'+':'−')+money(r.amount),positive?'plus':''));
   line.tabIndex=0;line.setAttribute('role','button');line.title='編輯紀錄';
@@ -198,7 +200,7 @@ function render(){
   const data=valid.filter(r=>{
     if(!filter&&!r.date.startsWith(month))return false;
     if(filter===2&&(($('start').value&&r.date<$('start').value)||($('end').value&&r.date>$('end').value)))return false;
-    return [r.cat,r.note].join(' ').toLowerCase().includes(q);
+    return [r.cat,r.note,r.pay].join(' ').toLowerCase().includes(q);
   }).sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id));
   const total=t=>data.reduce((n,r)=>n+(r.type===t?Math.round(r.amount*100):0),0)/100;
   const inc=total('收入'),exp=total('支出');
@@ -221,7 +223,7 @@ async function api(path,body){
 }
 async function refresh(){
  const {rows,settings}=await api('book')
- records=rows
+ records=rows;payments=settings.payments||['現金','信用卡','轉帳']
  expenseCats=settings['支出']||sampleCats;incomeCats=settings['收入']||sampleIncome
  render()
 }
@@ -252,20 +254,22 @@ let pending
 $('entry').onsubmit=async e=>{
  e.preventDefault();if(busy)return
  busy=true;$('entry').inert=true
- const r={date:$('date').value,type,cat:category,amount:Number($('amount').value),note:$('note').value.trim()}
+ const r={date:$('date').value,type,cat:category,amount:Number($('amount').value),note:$('note').value.trim(),pay:$('payment').value}
  if(!pending||pending.signature!==JSON.stringify(r))pending={signature:JSON.stringify(r),id:crypto.randomUUID()}
  try{
   await api('add',{...r,id:pending.id})
+  try{localStorage.setItem('mn-pay',r.pay)}catch{}
   month=r.date.slice(0,7);await refresh()
   pending=null;$('amount').value='';$('note').value='';setTab(0);notify('已新增紀錄')
  }catch(e){notify(e.message+'，請核對明細')}finally{busy=false;$('entry').inert=false}
 }
 let current
-const fields=['date','type','cat','amount','note']
+const fields=['date','type','cat','amount','note','pay']
 function openEdit(r){
  current=r
  for(const key of fields)$('e'+key).value=r[key]
  $('catList').replaceChildren(...[...new Set([...expenseCats,...incomeCats])].map(c=>new Option(c,c)))
+ $('payList').replaceChildren(...payments.map(c=>new Option(c,c)))
  $('edit').showModal()
 }
 $('close').onclick=()=>$('edit').close()
@@ -279,7 +283,7 @@ async function change(action){
 }
 $('change').onsubmit=e=>{e.preventDefault();change('edit')}
 $('remove').onclick=()=>{if(confirm('確定要刪除這筆帳目？'))change('delete')}
-const columns=['ID','Date','Type','Category','Amount','Description']
+const columns=['ID','Date','Type','Category','Amount','Description','Payment']
 $('download').onclick=()=>{
  const data=records.map(r=>[r.id,...fields.map(k=>r[k])])
  const url=URL.createObjectURL(new Blob(['\uFEFF',Papa.unparse([columns,...data],{escapeFormulae:true})],{type:'text/csv;charset=utf-8'}))
@@ -291,8 +295,7 @@ $('csv').onchange=async()=>{
  $('csv').value=''
  try{
   const {data,errors}=Papa.parse(await file.text(),{skipEmptyLines:'greedy',delimiter:','})
-  const header=data.shift()||[]
-  if(errors.length||![columns.join(),columns.join()+',Payment'].includes(header.join())||data.some(r=>r.length!==header.length||!r[0]))throw Error('請使用匯出的 CSV 格式並保留 ID')
+  if(errors.length||data.shift()?.join()!==columns.join()||data.some(r=>r.length!==7||!r[0]))throw Error('請使用匯出 CSV 的七欄格式並保留 ID')
   const rows=parseRows(data.map(r=>r.map(x=>x.replace(/^'(?=[=+@\-\t\r])/,'')).map((x,i)=>i===1&&/^\d{5}$/.test(x)?Number(x):x)))
   if(!rows.length||rows.length>500)throw Error('每次可匯入 1 至 500 筆')
   if(confirm('匯入 '+rows.length+' 筆？相同 ID 會略過，包含已刪除的紀錄。')){
@@ -303,15 +306,15 @@ $('csv').onchange=async()=>{
 start().catch(()=>$('status').textContent='連線失敗，請重新整理')
 
 function openFromHash(){
- if(location.hash==='#quick'&&!$('book').hidden&&!$('quick').open)openQuick()
  if(location.hash==='#iphone'&&!$('book').hidden&&!$('iphone').open)openPhone()
 }
 window.addEventListener('hashchange',openFromHash)
 function openPhone(){
  $('iphone').showModal()
- $('quickUrl').value=location.origin+'/#quick'
  $('endpoint').value=location.origin+'/api/iphone'
  $('iphone').querySelector('.guide').scrollTop=0
+ $('tryText').value='午餐 120'
+ $('tryText').oninput()
  pair()
 }
 async function pair(action){
@@ -339,7 +342,7 @@ $('iphone').onclose=()=>{
  $('keyRow').hidden=true
  if(location.hash==='#iphone')history.replaceState(null,'',location.pathname+location.search)
 }
-for(const [btn,id] of [['copyUrl','endpoint'],['copyKey','pairKey'],['copyQuick','quickUrl']]){
+for(const [btn,id] of [['copyUrl','endpoint'],['copyKey','pairKey']]){
  $(btn).onclick=async()=>{
   const label=$(btn).textContent
   try{
@@ -349,6 +352,13 @@ for(const [btn,id] of [['copyUrl','endpoint'],['copyKey','pairKey'],['copyQuick'
   }catch{prompt('請手動複製，請勿分享。',$(id).value)}
  }
 }
+$('tryText').oninput=()=>{
+ try{
+  const r=parseQuick($('tryText').value,{支出:expenseCats,收入:incomeCats,payments})
+  $('preview').textContent=[r.date,r.type,'$'+r.amount,r.cat,r.pay].join(' · ')
+ }catch(e){$('preview').textContent=e.message}
+}
+
 // Reload entries made from Shortcuts without resetting a partially entered form.
 document.addEventListener('visibilitychange',async()=>{
  if(document.hidden||$('book').hidden||busy||document.querySelector('dialog[open]'))return
@@ -357,66 +367,3 @@ document.addEventListener('visibilitychange',async()=>{
   if(records===before&&!busy&&!document.querySelector('dialog[open]')){records=rows;render()}
  }catch{notify('同步失敗，請重新整理。')}
 })
-
-let quickStep=0,choice=''
-function quickScreen(step){
- quickStep=step
- $('qError').textContent=''
- ;['numberStep','choiceStep','noteStep'].forEach((id,i)=>$(id).hidden=i!==step)
- $('qBack').hidden=step===0
- $('qNext').hidden=step===1
- $('qNext').textContent=step===2?'確認記帳':'選擇分類'
- const amount=money(Number($('qAmount').value))
- $('progress').textContent=['1 / 3　輸入金額','2 / 3　'+amount+'　選擇分類','3 / 3　'+amount+'　'+choice][step]
- $('quickForm').scrollTop=0
- if(step!==1)$(step?'qNote':'qAmount').focus()
-}
-function openQuick(){
- $('quickForm').reset()
- choice=''
- $('quick').showModal()
- quickScreen(0)
-}
-$('tryQuick').onclick=()=>{
- $('iphone').close()
- location.hash='quick'
- openQuick()
-}
-$('exitQuick').onclick=()=>$('quick').close()
-$('quick').onclose=()=>{
- if(location.hash==='#quick')history.replaceState(null,'',location.pathname+location.search)
-}
-$('qBack').onclick=()=>quickScreen(quickStep-1)
-$('quick').oncancel=e=>{if(busy)e.preventDefault()}
-$('quickForm').onsubmit=async e=>{
- e.preventDefault()
- if(busy||quickStep===1)return
- busy=true
- $('exitQuick').disabled=$('qNext').disabled=$('qBack').disabled=true
- $('qError').textContent=''
- try{
-  if(quickStep===0){
-   const labels=await api('quick',{action:'categories'})
-   const grid=$('choiceStep')
-   grid.replaceChildren()
-   for(const kind of ['支出','收入']){
-    grid.append(el('h3',kind))
-    for(const label of labels.filter(x=>x.startsWith(kind+' · '))){
-     const item=el('button',label.slice(5),kind==='收入'?'credit':'')
-     item.type='button'
-     item.onclick=()=>{choice=label;quickScreen(2)}
-     grid.append(item)
-    }
-   }
-   quickScreen(1)
-  }else{
-   const result=await api('quick',{action:'add',amount:$('qAmount').value,choice,note:$('qNote').value})
-   if(!result.added){$('qError').textContent=result.message;return}
-   $('quick').close()
-   notify(result.message)
-   month=today().slice(0,7)
-   try{await refresh();setTab(0)}catch{notify('已記帳，請重新整理以載入最新明細。')}
-  }
- }catch(err){$('qError').textContent=err.message+'，請確認連線和帳目。'}
- finally{busy=false;$('exitQuick').disabled=$('qNext').disabled=$('qBack').disabled=false}
-}

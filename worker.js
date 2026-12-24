@@ -1,4 +1,4 @@
-import {parseQuick,choices,fromSelection} from './quick.js'
+import {parseQuick} from './quick.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import {CLIENT_ID} from './client.js'
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
@@ -33,31 +33,24 @@ async function shortcut(request,sql){
  const digest=await hash(token)
  if(!await sql("SELECT 1 FROM settings WHERE key='iphone' AND value=?",digest).first())return plain('捷徑已停用或金鑰錯誤。',401)
  if(body.text==='測試')return plain('🐶 Lulu 已連線，沒有新增帳目。')
- return quickAdd(sql,body,digest)
+ return quickAdd(sql,body.text,digest)
 }
-async function quickAdd(sql,body,digest){
- const reply=(message,added=false)=>digest?plain(message):json({message,added})
- const {results}=await sql("SELECT key,value FROM settings WHERE key IN ('收入','支出')").all()
- const settings=Object.fromEntries(results.map(s=>[s.key,JSON.parse(s.value)]))
- if(body.action==='categories')return json(choices(settings).map(c=>c.label))
+async function quickAdd(sql,text,digest){
+ const {results}=await sql("SELECT key,value FROM settings WHERE key IN ('收入','支出','payments')").all()
  let r
- try{
-   if(body.action==='add')r=fromSelection(body,settings)
-   else if(!body.action&&body.text)r={...parseQuick(body.text,settings),pay:''}
-   else return plain('未記帳。請檢查捷徑動作。')
- }
- catch(e){return reply('未記帳。'+e.message)}
+ try{r=parseQuick(text,Object.fromEntries(results.map(s=>[s.key,JSON.parse(s.value)])))}
+ catch(e){return plain('未記帳。'+e.message)}
  const now=Date.now()
  r.id='quick-'+now+'-'+crypto.randomUUID()
  const args=validate(r)
  // Atomically suppress repeat submissions, including retries across minute boundaries.
  const result=await sql(`INSERT INTO records(date,type,cat,cents,note,pay,id)
- SELECT ?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM settings WHERE key='iphone' AND value=?))
+ SELECT ?,?,?,?,?,?,? WHERE (EXISTS(SELECT 1 FROM settings WHERE key='iphone' AND value=?))
  AND NOT EXISTS(SELECT 1 FROM records WHERE id LIKE 'quick-%' AND CAST(substr(id,7,13) AS INTEGER)>?
  AND deleted=0 AND date=? AND type=? AND cat=? AND cents=? AND note=? AND pay=?)`,
- ...args,digest,digest,now-60000,...args.slice(0,6)).run()
- if(!result.meta.changes)return reply('未新增。請確認一分鐘內是否已記過相同帳目。')
- return reply('🐶 已記帳 · '+r.date+' '+r.type+' $'+r.amount+' · '+r.cat,true)
+ ...args,digest,now-60000,...args.slice(0,6)).run()
+ if(!result.meta.changes)return plain('未新增。請檢查一分鐘內是否有相同紀錄，或捷徑是否已停用。')
+ return plain('🐶 已記帳 · '+r.date+' '+r.type+' $'+r.amount+' · '+r.cat+' · '+r.pay.split(' (')[0])
 }
 async function api(request,db){
  const {pathname,origin}=new URL(request.url)
@@ -91,11 +84,6 @@ async function api(request,db){
    return json({ok:true},200,{'Set-Cookie':cookie('session','',0)})
  }
  check(await sql('SELECT 1 FROM sessions WHERE hash=? AND expires>?',key,now).first(),'請登入帳本',401)
- if(!get&&pathname==='/api/quick'){
-   const body=await request.json()
-   check(['categories','add'].includes(body?.action))
-   return quickAdd(sql,body,null)
- }
  if(get&&pathname==='/api/pair')return json({enabled:!!await sql("SELECT 1 FROM settings WHERE key='iphone'").first()})
  if(!get&&pathname==='/api/pair'){
    const {action}=await request.json()
@@ -109,7 +97,7 @@ async function api(request,db){
    return json({enabled:true,token})
  }
  if(get&&pathname==='/api/book'){
-   const [rows,settings]=await db.batch([sql('SELECT id,date,type,cat,cents/100.0 AS amount,note,revision FROM records WHERE deleted=0 ORDER BY date DESC,rowid DESC'),sql("SELECT key,value FROM settings WHERE key IN ('收入','支出')")])
+   const [rows,settings]=await db.batch([sql('SELECT id,date,type,cat,cents/100.0 AS amount,note,pay,revision FROM records WHERE deleted=0 ORDER BY date DESC,rowid DESC'),sql("SELECT key,value FROM settings WHERE key IN ('收入','支出','payments')")])
    return json({rows:rows.results,settings:Object.fromEntries(settings.results.map(({key,value})=>[key,JSON.parse(value)]))})
  }
  check(!get,'找不到操作',404)
@@ -119,13 +107,13 @@ async function api(request,db){
    check(['支出','收入'].includes(type)&&Array.isArray(values)&&values.length&&values.length<=200&&values.every(x=>typeof x==='string'&&x.trim()&&x.length<=100)&&new Set(values).size===values.length)
    await sql('INSERT OR REPLACE INTO settings VALUES(?,?)',type,JSON.stringify(values)).run()
  }else if(pathname==='/api/edit'||pathname==='/api/delete'){
-   const stmt=pathname.endsWith('edit')?sql('UPDATE records SET date=?,type=?,cat=?,cents=?,note=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0',...validate({...body,pay:""}).filter((_,i)=>i!==5),body.revision):
+   const stmt=pathname.endsWith('edit')?sql('UPDATE records SET date=?,type=?,cat=?,cents=?,note=?,pay=?,revision=revision+1 WHERE id=? AND revision=? AND deleted=0',...validate(body),body.revision):
    sql('UPDATE records SET deleted=1,revision=revision+1 WHERE id=? AND revision=? AND deleted=0',body.id,body.revision)
    check((await stmt.run()).meta.changes,'此筆已變動，請重新整理',409)
  }else if(pathname==='/api/import'||pathname==='/api/add'){
    const rows=pathname.endsWith('add')?[body]:body
    check(Array.isArray(rows)&&rows.length>0&&rows.length<=500,'每批可匯入 1 至 500 筆')
-   const stmts=rows.map(r=>sql('INSERT INTO records(date,type,cat,cents,note,pay,id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',...validate({...r,pay:pathname.endsWith("add")?"":r.pay??""})))
+   const stmts=rows.map(r=>sql('INSERT INTO records(date,type,cat,cents,note,pay,id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',...validate(r)))
    const results=await db.batch(stmts)
    return json({added:results.reduce((n,r)=>n+r.meta.changes,0)})
  }else throw json({error:'找不到操作'},404)
