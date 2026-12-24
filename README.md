@@ -1,16 +1,45 @@
-# 雲端記帳本
+# 雲端記帳本 V2
 
-本分支對應 https://moneynote.garylins.com/ 的 Cloudflare Worker 與 D1。main 分支保留原先的 Google Sheets 版本。兩邊不會自動同步，請在新站記帳。
+Cloudflare 分支使用 Vue 3、Vite、Cloudflare Vite plugin v1、Worker 和 D1。每個獲准使用的 Google 帳號有獨立的帳目、自訂分類及匯入範圍。尚無共同帳本或邀請功能。自訂首頁圖片只存在該裝置的瀏覽器，無需 R2。
 
-## 使用
+## 本機開發
 
-- 用原帳本擁有者的 Google 帳號登入。登入狀態最長 30 天，登出會撤銷當前裝置的工作階段。
-- 點明細可編輯或刪除。刪除只隱藏紀錄，資料庫保留原始資料。
-- 編輯分類會儲存到 D1，其他裝置重新整理後載入。舊帳目的分類不跟著更名。替換照片留在目前瀏覽器。
-- 匯出 CSV 包含全部未刪除的帳目。匯入使用六欄格式，也接受舊版七欄 CSV，每批上限 500 筆，重複 ID 會略過，包含已刪除的紀錄。請妥善保存匯出檔。
+建議 Node.js 24。使用 Google Cloud 的網頁應用程式用戶端 ID，將以下來源加入「已授權的 JavaScript 來源」。
 
-## 維護
+- `http://localhost`
+- `http://localhost:5173`
+- `https://moneynote.garylins.com`（自行部署時換成自己的網域）
 
-使用 Node.js 24。執行 npm ci、npm test 和 npm run build。從乾淨的分支開始時，將 wrangler.example.json 複製為 wrangler.jsonc，填入 Cloudflare moneynote 資料庫的 ID。執行 npx wrangler login 完成授權。npm run deploy 會建置並發布到正式子網域。推送分支本身不會發布。
+```sh
+npm ci
+cp .env.example .env
+```
 
-本機開發使用 npx wrangler d1 execute DB --local --file schema.sql 和 npx wrangler dev --local。正式庫已初始化，請勿重複匯入舊帳。新資料庫需設定 settings 表的 owner 值為擁有者經確認的 Google sub 字串，未設定會拒絕登入。Google 網頁用戶端需授權正式來源。client.js 只放公開的 OAuth 用戶端 ID，帳目、工作階段和擁有者識別碼均不得提交。
+在 .env 填入 GOOGLE_CLIENT_ID 和 ALLOWED_EMAILS。後者使用逗號分隔，空白會拒絕所有人。無須 Google client secret。僅公開用戶端 ID 會編入前端。請勿提交環境檔、備份、建置產物或部署日誌。
+
+```sh
+npm run db:local
+npm test
+npm run dev
+```
+
+開啟 http://localhost:5173 。開發伺服器綁定 localhost，連接埠使用中時會停止。本機 D1 位於 .wrangler/v2，與正式資料分開。測試兩個帳號時可用不同瀏覽器設定檔，分別新增、編輯、匯入相同 ID、檢查分類及統計，登出後確認 /api/book 回傳 401。
+
+## 部署與維護
+
+wrangler.jsonc 指向既有的 moneynote Worker 和 D1，綁定名稱為 DB。若另建站台，先換成自己的 Worker 名稱、網域及 D1 ID。用 npx wrangler login 授權並核對帳號。舊站升級前先暫停寫入並備份。
+
+```sh
+umask 077
+mkdir -p private
+npx wrangler d1 export DB --remote --output "private/backup-$(date +%Y%m%d-%H%M%S).sql"
+npm run db:remote
+npm run build
+npx wrangler deploy
+```
+
+Cloudflare 組建命令為 `npm run build`，部署命令為 `npx wrangler deploy`。在組建環境設定上述兩個變數。只有 dist/client 是公開資源，Worker 設定位於 dist/moneynote，由 Wrangler 自動選用。更新白名單後需重新組建和部署。
+
+0002 依 settings.owner 複製舊帳目與分類，保留原表供驗證。舊登入只在原期限內且擁有者 email 已驗證並填入 users 時有效，否則請重新登入。正式切換後資料寫入 entries 和 user_settings，若要還原舊版，須先備份並核對切換後的新增與修改。
+
+Worker 驗證 Google ID token、nonce 和已驗證信箱，以 Google sub 作為 owner_id。登入後使用最多 30 天的 HttpOnly 安全 Cookie。Worker 每次存取帳本都檢查白名單與帳號範圍。移除帳號後會拒絕其存取，仍保留其資料。

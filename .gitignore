@@ -4,7 +4,10 @@ node_modules/
 .env*
 private/
 public/
-wrangler.jsonc
 *.csv
 *.sql
-!schema.sql
+
+dist/
+!migrations/*.sql
+!.env.example
+.vite/
