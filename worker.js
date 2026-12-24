@@ -1,3 +1,4 @@
+import {parseQuick} from './quick.js'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 import {CLIENT_ID} from './client.js'
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
@@ -22,12 +23,42 @@ export function validate(r){
  check(typeof r.amount==='number'&&Number.isSafeInteger(cents)&&cents>0&&cents/100===r.amount,'金額必須大於零且最多兩位小數')
  return [r.date,r.type,r.cat,cents,r.note,r.pay,r.id]
 }
+const plain=(message,status=200)=>new Response(message,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})
+async function shortcut(request,sql){
+ if(request.method!=='POST'||!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))return plain('請使用 POST 與 JSON',405)
+ if(Number(request.headers.get('content-length'))>4096)return plain('輸入過長',413)
+ const body=await request.json().catch(()=>null)
+ const token=body?.token
+ if(typeof token!=='string'||!/^mn_[a-f0-9]{64}$/.test(token))return plain('捷徑金鑰錯誤，請重新配對。',401)
+ const digest=await hash(token)
+ if(!await sql("SELECT 1 FROM settings WHERE key='iphone' AND value=?",digest).first())return plain('捷徑已停用或金鑰錯誤。',401)
+ if(body.text==='測試')return plain('🐶 Lulu 已連線，沒有新增帳目。')
+ return quickAdd(sql,body.text,digest)
+}
+async function quickAdd(sql,text,digest){
+ const {results}=await sql("SELECT key,value FROM settings WHERE key IN ('收入','支出','payments')").all()
+ let r
+ try{r=parseQuick(text,Object.fromEntries(results.map(s=>[s.key,JSON.parse(s.value)])))}
+ catch(e){return plain('未記帳。'+e.message)}
+ const now=Date.now()
+ r.id='quick-'+now+'-'+crypto.randomUUID()
+ const args=validate(r)
+ // Atomically suppress repeat submissions, including retries across minute boundaries.
+ const result=await sql(`INSERT INTO records(date,type,cat,cents,note,pay,id)
+ SELECT ?,?,?,?,?,?,? WHERE (EXISTS(SELECT 1 FROM settings WHERE key='iphone' AND value=?))
+ AND NOT EXISTS(SELECT 1 FROM records WHERE id LIKE 'quick-%' AND CAST(substr(id,7,13) AS INTEGER)>?
+ AND deleted=0 AND date=? AND type=? AND cat=? AND cents=? AND note=? AND pay=?)`,
+ ...args,digest,now-60000,...args.slice(0,6)).run()
+ if(!result.meta.changes)return plain('未新增。請檢查一分鐘內是否有相同紀錄，或捷徑是否已停用。')
+ return plain('🐶 已記帳 · '+r.date+' '+r.type+' $'+r.amount+' · '+r.cat+' · '+r.pay.split(' (')[0])
+}
 async function api(request,db){
  const {pathname,origin}=new URL(request.url)
  const cookies=Object.fromEntries((request.headers.get('cookie')||'').split(/; */).map(x=>x.split('=')))
+ const sql=(s,...params)=>db.prepare(s).bind(...params)
+ if(pathname==='/api/iphone')return shortcut(request,sql)
  const get=request.method==='GET'
  check(get || (request.method==='POST'&&request.headers.get('origin')===origin&&request.headers.get('content-type')==='application/json'),'來源不符',403)
- const sql=(s,...params)=>db.prepare(s).bind(...params)
  const now=Math.floor(Date.now()/1000)
  if(get&&pathname==='/api/nonce'){
    const nonce=crypto.randomUUID()
@@ -53,6 +84,18 @@ async function api(request,db){
    return json({ok:true},200,{'Set-Cookie':cookie('session','',0)})
  }
  check(await sql('SELECT 1 FROM sessions WHERE hash=? AND expires>?',key,now).first(),'請登入帳本',401)
+ if(get&&pathname==='/api/pair')return json({enabled:!!await sql("SELECT 1 FROM settings WHERE key='iphone'").first()})
+ if(!get&&pathname==='/api/pair'){
+   const {action}=await request.json()
+   if(action==='revoke'){
+     await sql("DELETE FROM settings WHERE key='iphone'").run()
+     return json({enabled:false})
+   }
+   check(action==='create')
+   const token='mn_'+Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+   await sql("INSERT OR REPLACE INTO settings VALUES('iphone',?)",await hash(token)).run()
+   return json({enabled:true,token})
+ }
  if(get&&pathname==='/api/book'){
    const [rows,settings]=await db.batch([sql('SELECT id,date,type,cat,cents/100.0 AS amount,note,pay,revision FROM records WHERE deleted=0 ORDER BY date DESC,rowid DESC'),sql("SELECT key,value FROM settings WHERE key IN ('收入','支出','payments')")])
    return json({rows:rows.results,settings:Object.fromEntries(settings.results.map(({key,value})=>[key,JSON.parse(value)]))})

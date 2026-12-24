@@ -21,8 +21,7 @@ function parseRows(rows) {
     return {id:String(r[0]),date:parseDate(r[1]),type:r[2],cat:String(r[3]||''),amount,note:String(r[5]||''),pay:String(r[6]||'')};
   });
 }
-const sampleCats='餐費 飲料 雜費 治裝 鈺惠 交通 學習 娛樂 醫療 電信網路 道院 訂開 保險 公司'.split(' ');
-const sampleIncome=['薪資','獎金','投資','其他'];
+import {sampleCats,sampleIncome,parseQuick} from './quick.js'
 let records=[],payments=[];
 let month=today().slice(0,7),tab=0,filter=0,type='支出',category='',busy=false,timer;
 function notify(msg){
@@ -230,7 +229,7 @@ async function refresh(){
 }
 async function start(){
  try{
-  await refresh();initForm();$('gate').hidden=true;$('book').hidden=false
+  await refresh();initForm();$('gate').hidden=true;$('book').hidden=false;openFromHash()
  }catch(e){
   if(e.message!=='請登入帳本'){$('status').textContent='讀取失敗，請重新整理';return}
   $('status').textContent='請使用帳本擁有者的 Google 帳號登入'
@@ -305,3 +304,66 @@ $('csv').onchange=async()=>{
  }catch(e){notify(e.message)}
 }
 start().catch(()=>$('status').textContent='連線失敗，請重新整理')
+
+function openFromHash(){
+ if(location.hash==='#iphone'&&!$('book').hidden&&!$('iphone').open)openPhone()
+}
+window.addEventListener('hashchange',openFromHash)
+function openPhone(){
+ $('iphone').showModal()
+ $('endpoint').value=location.origin+'/api/iphone'
+ $('iphone').querySelector('.guide').scrollTop=0
+ $('tryText').value='午餐 120'
+ $('tryText').oninput()
+ pair()
+}
+async function pair(action){
+ const status=$('pairStatus'),create=$('createKey'),revoke=$('revokeKey')
+ if(action&&!revoke.hidden&&!confirm('舊金鑰將立即失效，確定繼續？'))return
+ create.disabled=revoke.disabled=true
+ status.textContent='讀取中…'
+ try{
+  const {enabled,token}=await api('pair',action?{action}:undefined)
+  if(!$('iphone').open)return
+  revoke.hidden=!enabled
+  create.textContent=enabled?'重新產生':'產生金鑰'
+  $('pairKey').value=token||''
+  $('keyRow').hidden=!token
+  status.textContent=token?'請複製並貼到捷徑的 token 欄位。':enabled?'金鑰已啟用，重新產生會停用舊金鑰。':'目前未啟用'
+  create.disabled=revoke.disabled=false
+ }catch(e){status.textContent=e.message+'，請關閉後再開啟。'}
+}
+$('createKey').onclick=()=>pair('create')
+$('revokeKey').onclick=()=>pair('revoke')
+$('phoneButton').onclick=openPhone
+$('donePhone').onclick=()=>$('iphone').close()
+$('iphone').onclose=()=>{
+ $('pairKey').value=''
+ $('keyRow').hidden=true
+ if(location.hash==='#iphone')history.replaceState(null,'',location.pathname+location.search)
+}
+for(const [btn,id] of [['copyUrl','endpoint'],['copyKey','pairKey']]){
+ $(btn).onclick=async()=>{
+  const label=$(btn).textContent
+  try{
+   await navigator.clipboard.writeText($(id).value)
+   $(btn).textContent='已複製'
+   setTimeout(()=>$(btn).textContent=label,1500)
+  }catch{prompt('請手動複製，請勿分享。',$(id).value)}
+ }
+}
+$('tryText').oninput=()=>{
+ try{
+  const r=parseQuick($('tryText').value,{支出:expenseCats,收入:incomeCats,payments})
+  $('preview').textContent=[r.date,r.type,'$'+r.amount,r.cat,r.pay].join(' · ')
+ }catch(e){$('preview').textContent=e.message}
+}
+
+// Reload entries made from Shortcuts without resetting a partially entered form.
+document.addEventListener('visibilitychange',async()=>{
+ if(document.hidden||$('book').hidden||busy||document.querySelector('dialog[open]'))return
+ try{
+  const before=records,{rows}=await api('book')
+  if(records===before&&!busy&&!document.querySelector('dialog[open]')){records=rows;render()}
+ }catch{notify('同步失敗，請重新整理。')}
+})
