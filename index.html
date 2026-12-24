@@ -70,7 +70,12 @@ input,select{display:block;width:100%;font-weight:400;font-size:16px;margin-top:
 #cats svg{width:23px;height:23px}
 #cats .on{border-color:var(--orange);background:#fff1e9;box-shadow:inset 0 0 0 .5px var(--orange)}
 #cats .on svg{color:#ca4117}
-.pair{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin-bottom:18px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-bottom:18px}
+.pair>label{min-width:0}
+input[type="date"],.pair select{box-sizing:border-box;min-width:0;max-width:100%;height:48px;padding-block:0}
+input[type="date"]{-webkit-appearance:none;appearance:none}
+input[type="date"]::-webkit-date-and-time-value{text-align:left;margin:0}
+.pair select{text-overflow:ellipsis}
 #save{background:var(--orange);color:#241712;border:0;width:100%;padding:14px;font-size:17px;margin-top:22px;border-radius:14px}
 #save:hover{background:#ff805a}
 #notice{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 22px;border-radius:15px;width:max-content;max-width:92%;z-index:9}
