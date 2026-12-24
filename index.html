@@ -72,10 +72,10 @@ input,select{display:block;width:100%;font-weight:400;font-size:16px;margin-top:
 #cats .on svg{color:#ca4117}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-bottom:18px}
 .pair>label{min-width:0}
-input[type="date"],.pair select{box-sizing:border-box;min-width:0;max-width:100%;height:48px;padding-block:0}
+input[type="date"]{box-sizing:border-box;min-width:0;max-width:100%;height:48px;padding-block:0}
 input[type="date"]{-webkit-appearance:none;appearance:none}
 input[type="date"]::-webkit-date-and-time-value{text-align:left;margin:0;line-height:46px}
-.pair select{text-overflow:ellipsis}
+#entry .pair{display:block}
 #save{background:var(--orange);color:#241712;border:0;width:100%;padding:14px;font-size:17px;margin-top:22px;border-radius:14px}
 #save:hover{background:#ff805a}
 #notice{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 22px;border-radius:15px;width:max-content;max-width:92%;z-index:9}
@@ -131,17 +131,6 @@ dialog p{margin:0;font-size:14px;color:var(--muted)}
 #edit form{padding:0;border:0;background:transparent;overflow:auto}
 #edit label{margin:10px 0}#update{background:var(--orange)}#remove{color:#ab3413}
 .row{cursor:pointer}.row:hover{background:var(--cream)}
-footer{flex-wrap:wrap;padding:0 10px}
-#phoneButton,#createKey{background:var(--orange);color:#241712}
-.guide{overflow:auto;overscroll-behavior:contain;line-height:1.65}
-.guide h3{margin:15px 0 4px}
-.guide ul{margin:6px 0 12px;padding-left:20px}
-.guide button{flex-shrink:0;font-size:14px}
-.guide input{margin:0;height:44px}
-.guide .flex{margin:10px 0}
-.keybox{background:var(--blue);padding:12px;border-radius:14px}
-.keybox p,#preview{color:var(--ink)}
-#preview{font-weight:bold;margin:8px 0}
 </style>
 <section id="gate"><img src="/lulu.png" alt="Lulu"><h1>雲端記帳本</h1><p id="status">正在讀取帳本…</p><div id="google"></div></section>
 <div id="book" hidden><div class="top"><header>
@@ -265,7 +254,7 @@ footer{flex-wrap:wrap;padding:0 10px}
 >
   <path d="m9 18 6-6-6-6" />
 </svg></button></div>
-<div id="filters" hidden><div class="flex"><button id="monthly">當月</button><button id="every">全部日期</button><button id="custom">自訂區間</button></div><div id="range" class="pair" hidden><label>開始<input type="date" id="start"></label><label>結束<input type="date" id="end"></label></div><input type="search" placeholder="搜尋分類、說明或付款方式" aria-label="搜尋明細" id="search"></div>
+<div id="filters" hidden><div class="flex"><button id="monthly">當月</button><button id="every">全部日期</button><button id="custom">自訂區間</button></div><div id="range" class="pair" hidden><label>開始<input type="date" id="start"></label><label>結束<input type="date" id="end"></label></div><input type="search" placeholder="搜尋分類或備註" aria-label="搜尋明細" id="search"></div>
 <div id="list"></div></section>
 </div>
 <form id="entry">
@@ -312,8 +301,8 @@ footer{flex-wrap:wrap;padding:0 10px}
 </svg> 收入</button></div>
 <label for="amount">金額</label><div class="money flex">$<input id="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="0"></div>
 <div class="flex between"><div class="label">分類</div><button class="bare" type="button" id="manage">編輯分類</button></div><div id="cats"></div>
-<div class="pair"><label>日期<input type="date" id="date" required></label><label>付款方式<select id="payment" required></select></label></div>
-<label>說明<input id="note" placeholder="寫點備註（選填）"></label>
+<div class="pair"><label>日期<input type="date" id="date" required></label></div>
+<label>備註<input id="note" placeholder="寫點備註（選填）"></label>
 <button id="save"><svg aria-hidden="true" class="lucide lucide-plus"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -329,38 +318,13 @@ footer{flex-wrap:wrap;padding:0 10px}
   <path d="M12 5v14" />
 </svg> 新增紀錄</button>
 </form>
-</main><footer class="flex"><button id="phoneButton">iPhone 捷徑</button><button id="download">匯出全部 CSV</button><button id="upload">匯入 CSV</button><input hidden id="csv" type="file" accept=".csv"></footer></div>
-<dialog id="iphone" aria-labelledby="phoneTitle">
-<div class="flex between"><h2 id="phoneTitle">iPhone 快速記帳</h2><button id="donePhone">完成</button></div>
-<div class="guide">
-<p>在 iPhone 打開「捷徑」，按 ＋ 建立「Lulu 記帳」，依序加入以下三個動作。</p>
-<h3>1　要求輸入</h3>
-<p>類型選「文字」，提示填「今天花了什麼？」。</p>
-<h3>2　取得 URL 內容</h3>
-<p>貼上網址，展開動作後將方法改成 <b>POST</b>，要求本文選 <b>JSON</b>。</p>
-<div class="flex"><input id="endpoint" readonly aria-label="捷徑網址"><button id="copyUrl">複製網址</button></div>
-<p>新增兩個「文字」欄位</p>
-<ul><li><b>text</b>　點選變數，選第一步的「提供的輸入」。</li><li><b>token</b>　貼上下方產生的金鑰。</li></ul>
-<div class="keybox">
-<p id="pairStatus" role="status"></p>
-<div class="flex"><button id="createKey" disabled>產生金鑰</button><button id="revokeKey" hidden>停用</button></div>
-<div id="keyRow" class="flex" hidden><input id="pairKey" readonly type="password" autocomplete="off" aria-label="捷徑金鑰"><button id="copyKey">複製金鑰</button></div>
-<p>金鑰只能新增帳目，關閉後無法再查看。請勿分享金鑰或含金鑰的捷徑。</p>
-</div>
-<h3>3　顯示結果</h3>
-<p>選上一步的「URL 內容」。首次執行輸入「測試」並允許連線，看到「Lulu 已連線」就完成了。可加入主畫面或用 Siri 說「Lulu 記帳」。</p>
-<h3>先試一句</h3>
-<label>只預覽，不會寫入帳本<input id="tryText" placeholder="例如「昨天加油 800 刷卡」"></label>
-<p id="preview" role="status"></p>
-<p>每次一筆，使用台灣日期，預設現金。也可以輸入「午餐 120」、「薪水 50000」或「鈺惠 1000」。一分鐘內相同的捷徑紀錄只會新增一次。</p>
-</div></dialog>
+</main><footer class="flex"><button id="download">匯出全部 CSV</button><button id="upload">匯入 CSV</button><input hidden id="csv" type="file" accept=".csv"></footer></div>
 <dialog id="edit"><form id="change"><h2>編輯紀錄</h2>
 <label>日期<input id="edate" type="date" required></label>
 <label>類型<select id="etype"><option>支出</option><option>收入</option></select></label>
 <label>分類<input id="ecat" list="catList" required></label><datalist id="catList"></datalist>
 <label>金額<input id="eamount" type="number" min="0.01" step="0.01" required></label>
-<label>付款方式<input id="epay" list="payList"></label><datalist id="payList"></datalist>
-<label>說明<input id="enote"></label>
+<label>備註<input id="enote"></label>
 <div class="flex between"><button type="button" id="remove">刪除</button><button type="button" id="close">取消</button><button id="update">儲存</button></div></form></dialog>
 <dialog id="editor" aria-labelledby="heading">
 <h2 id="heading"></h2>
