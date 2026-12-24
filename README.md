@@ -8,7 +8,6 @@ Cloudflare 分支使用 Vue 3、Vite、Cloudflare Vite plugin v1、Worker 和 D1
 
 - `http://localhost`
 - `http://localhost:5173`
-- `https://moneynote.garylins.com`（自行部署時換成自己的網域）
 
 ```sh
 npm ci
