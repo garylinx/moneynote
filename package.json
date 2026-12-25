@@ -1,6 +1,6 @@
 {
   "name": "moneynote",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "",
   "scripts": {
     "test": "node --test worker.test.js",
@@ -33,7 +33,7 @@
     "@cloudflare/vite-plugin": "^1.72.4",
     "@vitejs/plugin-vue": "^6.1.2",
     "prettier": "^3.10.3",
-    "vite": "^7.3.8",
+    "vite": "^8.4.5",
     "wrangler": "^4.177.0"
   }
 }

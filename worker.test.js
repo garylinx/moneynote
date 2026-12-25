@@ -33,6 +33,8 @@ function fixture() {
     Date.now() / 1000 + 3600,
     'b',
   )
+  db.exec(migration('0003_security'))
+  db.exec("INSERT INTO access_list VALUES('b@example.com',1)")
   const DB = {
     prepare(sql) {
       const stmt = db.prepare(sql)
@@ -40,6 +42,7 @@ function fixture() {
         bind(...args) {
           return {
             first: () => stmt.get(...args),
+            all: () => ({ results: stmt.all(...args) }),
             run: () => ({ meta: stmt.run(...args) }),
             batch: () =>
               stmt.columns().length
@@ -62,6 +65,12 @@ function fixture() {
     },
   }
   const env = {
+    ...Object.fromEntries(
+      ['LOGIN', 'ADMIN', 'READ', 'WRITE', 'IMPORT'].map((k) => [
+        'RATE_' + k,
+        { limit: () => ({ success: true }) },
+      ]),
+    ),
     DB,
     GOOGLE_CLIENT_ID: 'test',
     ALLOWED_EMAILS: ' A@example.com , b@example.com ',
@@ -151,22 +160,20 @@ test('separate namespaces for writes, duplicate CSV ids, category changes, edit 
     409,
   )
 })
-test('verified identity, exact allowlist and nonce required', async () => {
+test('verified identity and matching nonce required', async () => {
   const id = {
     email: 'A@example.com',
     email_verified: true,
     sub: '123',
     nonce: 'x',
   }
-  assert.equal(checkIdentity(id, 'x', 'a@example.com').id, '123')
-  for (const [u, n, list, status] of [
-    [id, 'x', '', 403],
-    [id, 'x', 'aa@example.com', 403],
-    [id, 'no', 'a@example.com', 401],
-    [{ ...id, email_verified: false }, 'x', 'a@example.com', 401],
+  assert.equal(checkIdentity(id, 'x').id, '123')
+  for (const [u, n, status] of [
+    [id, 'no', 401],
+    [{ ...id, email_verified: false }, 'x', 401],
   ]) {
     assert.throws(
-      () => checkIdentity(u, n, list),
+      () => checkIdentity(u, n),
       (e) => e.status === status,
     )
   }
@@ -185,10 +192,73 @@ test('fail closed on bad tokens, expiry, removed accounts, wrong origin and logo
   for (const path of ['iphone', 'pair', 'quick'])
     assert.equal((await call('a', path, {})).status, 410)
   env.ALLOWED_EMAILS = ''
-  assert.equal((await call('b', 'book')).status, 403)
+  assert.equal((await call('a', 'book')).status, 403)
   env.ALLOWED_EMAILS = 'a@example.com,b@example.com'
   db.exec('UPDATE user_sessions SET expires=0')
   assert.equal((await call('b', 'book')).status, 401)
   await call('a', 'logout', {})
   assert.equal((await call('a', 'book')).status, 401)
+})
+test('only the owner can grant access, suspension kills sessions even after re-enabling', async () => {
+  const { call } = fixture()
+  const email = 'b@example.com'
+  assert.equal((await call('b', 'access')).status, 403)
+  assert.equal(
+    (await call('b', 'access', { email, enabled: true })).status,
+    403,
+  )
+  assert.equal(
+    (await call('a', 'access', { email: 'A@example.com', enabled: false }))
+      .status,
+    400,
+  )
+  assert.equal(
+    (await call('a', 'access', { email, enabled: false })).status,
+    200,
+  )
+  assert.equal(
+    (await call('a', 'access', { email, enabled: true })).status,
+    200,
+  )
+  assert.equal((await call('b', 'book')).status, 401)
+})
+test('device isolation, revocation and throttling', async () => {
+  const { db, call, env } = fixture()
+  db.exec(
+    "INSERT INTO user_sessions VALUES('extra',unixepoch()+600,'a','Test','test')",
+  )
+  const info = await (await call('a', 'security')).json()
+  assert.equal(info.sessions.length, 2)
+  assert.ok(info.sessions.every((s) => !s.hash))
+  assert.equal((await call('b', 'revoke', { sid: 'test' })).status, 409)
+  assert.equal((await call('a', 'revoke', { sid: 'test' })).status, 200)
+  assert.equal((await (await call('a', 'security')).json()).history.length, 1)
+  assert.equal((await call('a', 'revoke', { all: true })).status, 200)
+  assert.equal((await call('a', 'book')).status, 401)
+  assert.equal((await call('b', 'book')).status, 200)
+  env.RATE_READ.limit = () => ({ success: false })
+  assert.equal((await call('b', 'book')).status, 429)
+})
+test('trash, restore, purge, expiry and encrypted backup', async () => {
+  const { db, call, env } = fixture()
+  const [r] = (await (await call('a', 'trash')).json()).items
+  assert.equal((await call('b', 'purge', r)).status, 409)
+  assert.equal((await call('a', 'restore', r)).status, 200)
+  assert.equal((await call('a', 'purge', r)).status, 409)
+  assert.equal((await call('a', 'delete', { ...r, revision: 2 })).status, 200)
+  db.exec('UPDATE entries SET deleted_at=0 WHERE deleted=1')
+  assert.equal((await call('a', 'restore', { ...r, revision: 3 })).status, 409)
+  let snapshot
+  env.BACKUP_KEY = btoa('z'.repeat(32))
+  env.BACKUPS = { put: async (k, v) => (snapshot = v) }
+  // Mirror D1's unbound statements for the scheduled batch.
+  const prepare = env.DB.prepare
+  env.DB.prepare = (s) => ({ ...prepare(s), ...prepare(s).bind() })
+  await app.scheduled({}, env)
+  assert.ok(snapshot.byteLength > 100)
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM records WHERE id='2'").get().n,
+    0,
+  )
+  assert.equal((await (await call('a', 'trash')).json()).items.length, 0)
 })
