@@ -1,6 +1,6 @@
 # 雲端記帳本 V2.1
 
-Cloudflare 分支使用 Vue 3、Vite、Cloudflare Vite plugin v1、Worker 和 D1。每個獲准使用的 Google 帳號有獨立的帳目、自訂分類及匯入範圍。尚無共同帳本或邀請功能。自訂首頁圖片只存在該裝置的瀏覽器。R2 僅存放加密備份。
+Cloudflare 分支使用 Vue 3、Vite、Cloudflare Vite plugin v1、Worker 和 D1。每個獲准使用的 Google 帳號有獨立的帳目、自訂分類及匯入範圍。尚無共同帳本或邀請功能。首頁固定顯示 Lulu 抱錢包插畫。R2 僅存放加密備份。
 
 ## 本機開發
 

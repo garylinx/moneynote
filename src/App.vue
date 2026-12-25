@@ -171,12 +171,10 @@ onUnmounted(() =>
     <main>
       <div id="left">
         <BalanceCard
-          :user="user"
           :month="month"
           :filter="filter"
           :rows="filtered"
           @move="move"
-          @notice="notify"
         />
         <section id="detail">
           <div class="flex between">
