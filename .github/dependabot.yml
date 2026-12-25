@@ -1,0 +1,11 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: cloudflare
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "@cloudflare/vite-plugin"
+        versions: [">=2"]
+    open-pull-requests-limit: 5
