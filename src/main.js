@@ -1,4 +1,11 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import 'gen-interface-tc/400.css'
+import 'gen-interface-tc/500.css'
+import 'gen-interface-tc/600.css'
+import 'gen-interface-tc/700.css'
+import 'gen-interface-tc/display-600.css'
+import 'gen-interface-tc/display-700.css'
+import 'gen-interface-tc/display-800.css'
 import './style.css'
 createApp(App).mount('#app')

@@ -1,6 +1,6 @@
 {
   "name": "moneynote",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "",
   "scripts": {
     "test": "node --test worker.test.js",
@@ -24,6 +24,7 @@
   "homepage": "https://github.com/garylinx/moneynote#readme",
   "dependencies": {
     "@lucide/vue": "^1.96.0",
+    "gen-interface-tc": "0.8.1",
     "jose": "^6.3.1",
     "papaparse": "^5.7.2",
     "vue": "^3.5.48"
