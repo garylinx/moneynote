@@ -265,12 +265,12 @@ form {
 }
 section {
   padding: 14px;
-  background: white;
+  background: var(--paper);
   border-radius: 14px;
   border: 1px solid var(--line);
 }
 .profile {
-  background: var(--blue);
+  background: var(--blue-tint);
   border: 0;
 }
 section p {
@@ -283,25 +283,26 @@ section button {
 }
 .link {
   justify-content: start;
-  background: white;
+  background: var(--paper);
   padding: 15px;
 }
 .link svg:first-child,
 h3 svg {
-  color: #bd4019;
+  color: var(--ochre);
 }
 .link svg:last-child {
   margin-left: auto;
 }
 .danger,
 [role='status'] {
-  color: #a53018;
+  color: #8c3f30;
 }
 input {
   flex: 1;
   width: 0;
 }
 form button {
-  background: var(--orange);
+  background: var(--ochre);
+  color: white;
 }
 </style>

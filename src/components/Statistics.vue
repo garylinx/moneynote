@@ -24,7 +24,10 @@ const sections = computed(() => {
       title: '支出分類',
       bars: [...cats]
         .sort((a, b) => b[1] - a[1])
-        .map(([name, n]) => ({
+        .map(([name, n], i) => ({
+          color: ['var(--ochre)', 'var(--gold)', 'var(--azure)', '#827360'][
+            i % 4
+          ],
           label: name + ' · ' + Math.round((100 * n) / total) + '%',
           n,
           width: (100 * n) / total,
@@ -56,7 +59,7 @@ const sections = computed(() => {
         <div
           :style="{
             width: bar.width + '%',
-            background: bar.income ? '#90c5cf' : undefined,
+            background: bar.income ? 'var(--azure)' : bar.color,
           }"
         />
       </div>

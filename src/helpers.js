@@ -61,19 +61,22 @@ function styleFor(c) {
     }),
   )
   if (custom.has(c))
-    return [custom.get(c), c === '鈺惠' ? '#f9e1e5' : '#f6e8d9']
+    return [
+      custom.get(c),
+      c === '鈺惠' ? 'var(--clay-tint)' : 'var(--sand-tint)',
+    ]
   for (const [re, name, color] of [
-    [/餐|食|飯|菜|吃/, 'utensils', '#ffe3d4'],
-    [/茶|咖啡|飲料|飲品/, 'coffee', '#f6e8d9'],
-    [/交|車|油/, 'bus', '#d7ecf0'],
-    [/購|衣|用具/, 'shopping-bag', '#f9e1e5'],
-    [/娛樂|遊|玩/, 'gamepad-2', '#ede6fa'],
-    [/家|房|住/, 'house', '#ffedc1'],
-    [/醫|健康/, 'heart-pulse', '#ffe0da'],
-    [/薪|獎|收|投資/, 'banknote', '#dcefe5'],
+    [/餐|食|飯|菜|吃/, 'utensils', 'var(--clay-tint)'],
+    [/茶|咖啡|飲料|飲品/, 'coffee', 'var(--sand-tint)'],
+    [/交|車|油/, 'bus', 'var(--blue-tint)'],
+    [/購|衣|用具/, 'shopping-bag', 'var(--clay-tint)'],
+    [/娛樂|遊|玩/, 'gamepad-2', 'var(--blue-tint)'],
+    [/家|房|住/, 'house', 'var(--sand-tint)'],
+    [/醫|健康/, 'heart-pulse', 'var(--clay-tint)'],
+    [/薪|獎|收|投資/, 'banknote', 'var(--blue-tint)'],
   ])
     if (re.test(c)) return [name, color]
-  return ['ellipsis', '#f5efe7']
+  return ['ellipsis', 'var(--ivory)']
 }
 
 export {
