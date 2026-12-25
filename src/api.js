@@ -8,7 +8,7 @@ export async function api(path, body) {
           headers: { 'Content-Type': 'application/json', 'X-Book-User': owner },
           body: JSON.stringify(body),
         }
-      : { cache: 'no-store' },
+      : { cache: 'no-store', headers: { 'X-Book-User': owner } },
   )
   const data = await res.json()
   if (!res.ok) {

@@ -23,5 +23,58 @@
       "database_id": "12353dfc-a2d5-482e-86bd-8f7079bf4ea4",
       "migrations_dir": "migrations"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "RATE_LOGIN",
+      "namespace_id": "2101",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    },
+    {
+      "name": "RATE_READ",
+      "namespace_id": "2102",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "RATE_WRITE",
+      "namespace_id": "2103",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    },
+    {
+      "name": "RATE_IMPORT",
+      "namespace_id": "2104",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
+    },
+    {
+      "name": "RATE_ADMIN",
+      "namespace_id": "2105",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "0 19 * * *"
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "moneynote-v21-backups"
+    }
   ]
 }

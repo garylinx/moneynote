@@ -15,13 +15,16 @@ defineExpose({
   },
 })
 async function save(action) {
-  if (busy.value || (action === 'delete' && !confirm('確定要刪除這筆帳目？')))
+  if (
+    busy.value ||
+    (action === 'delete' && !confirm('移到垃圾桶？30 天內可以還原。'))
+  )
     return
   busy.value = true
   try {
     await api(action, r.value)
     dialog.value.close()
-    emit('changed', action === 'delete' ? '已刪除' : '已更新')
+    emit('changed', action === 'delete' ? '已移至垃圾桶' : '已更新')
   } catch (e) {
     problem.value = e.message
   } finally {

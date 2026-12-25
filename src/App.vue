@@ -23,7 +23,10 @@ import CategoryIcon from './components/CategoryIcon.vue'
 import RecordForm from './components/RecordForm.vue'
 import EditRecord from './components/EditRecord.vue'
 import Statistics from './components/Statistics.vue'
+import Account from './components/Account.vue'
+
 import Transfer from './components/Transfer.vue'
+const account = ref()
 const rows = ref([]),
   categories = ref({}),
   user = ref(null),
@@ -147,7 +150,12 @@ onUnmounted(() =>
             <component :is="[LayoutDashboard, List, ChartPie][i]" />{{ name }}
           </button>
         </nav>
-        <div class="flex identity" :title="user.email">
+        <button
+          class="flex identity"
+          :title="user.email"
+          aria-label="帳號選單"
+          @click="account.open()"
+        >
           <img
             v-if="user.picture"
             :src="user.picture"
@@ -156,8 +164,8 @@ onUnmounted(() =>
             @error="user.picture = ''"
           /><span v-else>{{ user.name.slice(0, 1) }}</span
           ><b>{{ user.name }}</b
-          ><button id="logout" @click="logout">登出</button>
-        </div>
+          >⌄
+        </button>
       </header>
     </div>
     <main>
@@ -222,8 +230,7 @@ onUnmounted(() =>
                   ><CategoryIcon :name="r.cat"
                 /></span>
                 <div>
-                  <b>{{ r.note || r.cat }}</b
-                  ><small
+                  <b>{{ r.note || r.cat }}</b><small
                     >{{
                       filter
                         ? r.date
@@ -249,6 +256,7 @@ onUnmounted(() =>
         @notice="notify"
       />
     </main>
+    <Account ref="account" :user="user" @logout="logout" @changed="refresh" />
     <EditRecord ref="edit" :categories="categories" @changed="refresh" />
     <Transfer :rows="rows" @changed="refresh" @notice="notify" />
     <div v-if="notice" id="notice" role="status">{{ notice }}</div>
